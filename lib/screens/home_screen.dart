@@ -87,7 +87,7 @@ class _MainScreenState extends State<MainScreen> {
         return HomeTab(
           onNavigateToCategories: () => _switchTab(1),
           wishlistIds: _wishlistIds,
-          onToggleWishlist: _toggleWishlist,
+          onToggleWishlist: _toggleWishlist, onSeeAllCategories: () {  },
         );
       case 1:
         return CategoriesTab(
