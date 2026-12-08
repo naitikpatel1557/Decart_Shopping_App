@@ -11,6 +11,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 import '../models/product_model.dart';
 import '../services/database_service.dart';
+import 'address_screen.dart';
 import 'cart_screen.dart';
 import 'checkout_screen.dart';
 import 'write_review_screen.dart';
@@ -85,14 +86,9 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
 
   void _shareProduct(Product liveProduct) {
     final String shareText =
-        'Check out this amazing product on Decart!
-
-'
-        '${liveProduct.name}
-'
-        'Price: ₹${liveProduct.price.toInt()}
-
-'
+        'Check out this amazing product on Decart!\n\n'
+        '${liveProduct.name}\n'
+        'Price: ₹${liveProduct.price.toInt()}\n\n'
         'View it here: https://decart.app/product/${liveProduct.id}';
     Share.share(shareText);
   }
@@ -117,7 +113,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
       );
 
       final picData =
-          await qrPainter.toImageData(1024, format: ui.ImageByteFormat.png);
+      await qrPainter.toImageData(1024, format: ui.ImageByteFormat.png);
       if (picData == null) return;
 
       final tempDir = await getTemporaryDirectory();
@@ -216,10 +212,10 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
   }
 
   Future<void> _addToCart(
-    String liveName,
-    int livePrice,
-    String liveImageUrl,
-  ) async {
+      String liveName,
+      int livePrice,
+      String liveImageUrl,
+      ) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -287,6 +283,50 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
     setState(() => _isBuyingNow = true);
 
     try {
+      // 1. Check if user has a saved delivery address first
+      var addressSnapshot = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .collection('addresses')
+          .limit(1)
+          .get();
+
+      // If no address exists, navigate to AddressScreen to add one first
+      if (addressSnapshot.docs.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Please add a delivery address before buying.'),
+              backgroundColor: Colors.orange,
+            ),
+          );
+
+          await Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => const AddressScreen(),
+            ),
+          );
+
+          // Re-check after returning from AddressScreen
+          addressSnapshot = await FirebaseFirestore.instance
+              .collection('users')
+              .doc(user.uid)
+              .collection('addresses')
+              .limit(1)
+              .get();
+        }
+
+        // If user still didn't add an address, stop here
+        if (addressSnapshot.docs.isEmpty) {
+          return;
+        }
+      }
+
+      final Map<String, dynamic> deliveryAddress =
+      addressSnapshot.docs.first.data();
+
+      // 2. Ensure product is in cart for checkout
       final cartRef = FirebaseFirestore.instance
           .collection('users')
           .doc(user.uid)
@@ -305,24 +345,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
         });
       }
 
-      final addressSnapshot = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(user.uid)
-          .collection('addresses')
-          .limit(1)
-          .get();
-
-      Map<String, dynamic> deliveryAddress = {};
-      if (addressSnapshot.docs.isNotEmpty) {
-        deliveryAddress = addressSnapshot.docs.first.data();
-      } else {
-        deliveryAddress = {
-          'name': 'Customer',
-          'fullAddress': 'Please update your delivery address in checkout.',
-          'phone': '',
-        };
-      }
-
+      // 3. Proceed to CheckoutScreen with the valid address
       if (mounted) {
         Navigator.push(
           context,
@@ -376,7 +399,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
             : (liveProduct.price * 1.66).round();
         final int discountPercent = originalPrice > 0
             ? ((originalPrice - liveProduct.price) / originalPrice * 100)
-                .round()
+            .round()
             : 0;
 
         return Scaffold(
@@ -390,15 +413,15 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
             ),
             title: isDesktop
                 ? Text(
-                    liveProduct.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: brandColor,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  )
+              liveProduct.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: brandColor,
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+              ),
+            )
                 : null,
             actions: [
               IconButton(
@@ -572,21 +595,21 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
           bottomNavigationBar: isDesktop
               ? null
               : Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.05),
-                        blurRadius: 10,
-                        offset: const Offset(0, -4),
-                      ),
-                    ],
-                  ),
-                  child: SafeArea(
-                    child: _buildActionButtons(liveProduct, galleryImages),
-                  ),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.05),
+                  blurRadius: 10,
+                  offset: const Offset(0, -4),
                 ),
+              ],
+            ),
+            child: SafeArea(
+              child: _buildActionButtons(liveProduct, galleryImages),
+            ),
+          ),
         );
       },
     );
@@ -596,10 +619,10 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
   // IMAGE GALLERY (BOUNDED HEIGHT ON DESKTOP, SQUARE ON MOBILE)
   // =========================================================================
   Widget _buildImageGallery(
-    List<String> galleryImages,
-    int displayIndex, {
-    required bool isDesktop,
-  }) {
+      List<String> galleryImages,
+      int displayIndex, {
+        required bool isDesktop,
+      }) {
     final Widget pageViewStack = Stack(
       alignment: Alignment.center,
       children: [
@@ -735,10 +758,10 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
   // PRODUCT TITLE, PRICE & TABS
   // =========================================================================
   Widget _buildProductInfoAndTabs(
-    Product liveProduct,
-    int originalPrice,
-    int discountPercent,
-  ) {
+      Product liveProduct,
+      int originalPrice,
+      int discountPercent,
+      ) {
     return Container(
       color: Colors.white,
       child: Column(
@@ -838,11 +861,11 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
   // ADD TO CART & BUY NOW BUTTONS
   // =========================================================================
   Widget _buildActionButtons(
-    Product liveProduct,
-    List<String> galleryImages,
-  ) {
+      Product liveProduct,
+      List<String> galleryImages,
+      ) {
     final String primaryImg =
-        galleryImages.isNotEmpty ? galleryImages[0] : '';
+    galleryImages.isNotEmpty ? galleryImages[0] : '';
 
     return Row(
       children: [
@@ -858,24 +881,24 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
             onPressed: _isAddingToCart || !liveProduct.inStock
                 ? null
                 : () => _addToCart(
-                      liveProduct.name,
-                      liveProduct.price.toInt(),
-                      primaryImg,
-                    ),
+              liveProduct.name,
+              liveProduct.price.toInt(),
+              primaryImg,
+            ),
             icon: _isAddingToCart
                 ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.purple,
-                    ),
-                  )
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Colors.purple,
+              ),
+            )
                 : const Icon(
-                    Icons.shopping_bag_outlined,
-                    color: Colors.black87,
-                    size: 20,
-                  ),
+              Icons.shopping_bag_outlined,
+              color: Colors.black87,
+              size: 20,
+            ),
             label: Text(
               _isAddingToCart ? 'Adding...' : 'Add to Cart',
               style: const TextStyle(
@@ -891,7 +914,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
           child: ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
               backgroundColor:
-                  liveProduct.inStock ? const Color(0xFF047857) : Colors.grey,
+              liveProduct.inStock ? const Color(0xFF047857) : Colors.grey,
               padding: const EdgeInsets.symmetric(vertical: 16),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -899,18 +922,18 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
             ),
             icon: _isBuyingNow
                 ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Colors.white,
+              ),
+            )
                 : const Icon(
-                    Icons.credit_card,
-                    color: Colors.white,
-                    size: 20,
-                  ),
+              Icons.credit_card,
+              color: Colors.white,
+              size: 20,
+            ),
             label: Text(
               _isBuyingNow
                   ? 'Processing...'
@@ -1014,7 +1037,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                                 : '',
                             fit: BoxFit.contain,
                             errorBuilder: (context, error, stackTrace) =>
-                                const Icon(Icons.image, color: Colors.grey),
+                            const Icon(Icons.image, color: Colors.grey),
                           ),
                         ),
                       ),
@@ -1136,57 +1159,57 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
 
         final Widget reviewsListColumn = docs.isEmpty
             ? const Padding(
-                padding: EdgeInsets.symmetric(vertical: 32),
-                child: Center(
-                  child: Text(
-                    'No reviews yet. Be the first to review!',
-                    style: TextStyle(color: Colors.grey),
-                  ),
-                ),
-              )
+          padding: EdgeInsets.symmetric(vertical: 32),
+          child: Center(
+            child: Text(
+              'No reviews yet. Be the first to review!',
+              style: TextStyle(color: Colors.grey),
+            ),
+          ),
+        )
             : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Top reviews',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 16),
-                  ListView.separated(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: docs.length,
-                    separatorBuilder: (c, i) => const Divider(height: 40),
-                    itemBuilder: (context, index) {
-                      final data = docs[index].data() as Map<String, dynamic>;
-                      return _buildSingleReview(data);
-                    },
-                  ),
-                ],
-              );
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Top reviews',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 16),
+            ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: docs.length,
+              separatorBuilder: (c, i) => const Divider(height: 40),
+              itemBuilder: (context, index) {
+                final data = docs[index].data() as Map<String, dynamic>;
+                return _buildSingleReview(data);
+              },
+            ),
+          ],
+        );
 
         return Container(
           color: Colors.white,
           padding: EdgeInsets.all(isDesktop ? 24 : 16),
           child: isDesktop
               ? Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(width: 340, child: summaryColumn),
-                    const SizedBox(width: 40),
-                    Expanded(child: reviewsListColumn),
-                  ],
-                )
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(width: 340, child: summaryColumn),
+              const SizedBox(width: 40),
+              Expanded(child: reviewsListColumn),
+            ],
+          )
               : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    summaryColumn,
-                    const SizedBox(height: 24),
-                    const Divider(),
-                    const SizedBox(height: 16),
-                    reviewsListColumn,
-                  ],
-                ),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              summaryColumn,
+              const SizedBox(height: 24),
+              const Divider(),
+              const SizedBox(height: 16),
+              reviewsListColumn,
+            ],
+          ),
         );
       },
     );
@@ -1375,7 +1398,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                             : '',
                         fit: BoxFit.contain,
                         errorBuilder: (c, e, s) =>
-                            const Icon(Icons.image, color: Colors.grey),
+                        const Icon(Icons.image, color: Colors.grey),
                       ),
                     ),
                   ),
@@ -1497,7 +1520,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
             border: Border(
               bottom: BorderSide(
                 color:
-                    isSelected ? const Color(0xFF047857) : Colors.transparent,
+                isSelected ? const Color(0xFF047857) : Colors.transparent,
                 width: 3,
               ),
             ),
